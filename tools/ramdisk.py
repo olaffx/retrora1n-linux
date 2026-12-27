@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import gzip
 import io
 import os
@@ -330,6 +331,32 @@ def _run_ssh(sshpass, remote_cmd, timeout=120, stdin_file=None):
     )
     return res.returncode, (res.stdout + res.stderr).decode("utf-8", "replace")
 
+@contextmanager
+def _ramdisk_usbmuxd(log):
+    """On Linux, run usbmuxd without preflight for the duration of the ramdisk.
+
+    A ramdisk has no lockdownd, so the distribution's usbmuxd fails preflight and
+    never exposes the device: iproxy then resets every SSH connection.
+    """
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    usbmuxd = shutil.which("usbmuxd") or "/usr/sbin/usbmuxd"
+    systemd = shutil.which("systemctl") is not None
+    log("sudo is needed to restart usbmuxd for the ramdisk.")
+    subprocess.run(["sudo", "true"], check=True)
+    try:
+        if systemd:
+            # Stop udev from starting the normal service when the phone appears.
+            subprocess.run(["sudo", "systemctl", "mask", "--runtime", "--now", "usbmuxd"], check=True)
+        subprocess.run(["sudo", usbmuxd, "-X"], capture_output=True)
+        subprocess.run(["sudo", usbmuxd, "--no-preflight"], check=True)
+        yield
+    finally:
+        subprocess.run(["sudo", usbmuxd, "-X"], capture_output=True)
+        if systemd:
+            subprocess.run(["sudo", "systemctl", "unmask", "--runtime", "usbmuxd"])
+
 def rebuild_var(cache, ipsw_path, offline=False, log=None):
     log = log or (lambda line: None)
     cache = Path(cache).resolve()
@@ -341,7 +368,7 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
         raise ValueError(f"missing sshpass: {sshpass}")
 
     log("Rebuilding /private/var as plain HFS+...")
-    with tempfile.TemporaryDirectory(dir=cache) as scratch:
+    with tempfile.TemporaryDirectory(dir=cache) as scratch, _ramdisk_usbmuxd(log):
         var_tgz = Path(scratch) / "var.tar.gz"
         extract_var_tar_gz(ipsw_path, var_tgz, log=log)
 
@@ -355,7 +382,7 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
         cmd = ["bash", str(kit / "restore.sh"),
                "--no-version-check", "--no-color", "--no-finder", "--old-menu", "--sshrd"]
         if sys.platform.startswith("linux"):
-            # Use the system usbmuxd (udev starts it), so the kit needs no sudo
+            # usbmuxd is run by _ramdisk_usbmuxd, so the kit needs no sudo
             # prompt inside the pty.
             cmd.append("--disable-usbmuxd")
         env = dict(os.environ, TERM="xterm", device_rd_build=RD_BUILD, skeuse_dfu_only="1")
