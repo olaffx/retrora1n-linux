@@ -6,7 +6,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$PATH"
 DEFAULT_OUT="out/D10-unsigned.ipsw"
 last=0
 
-if ! xcode-select -p >/dev/null 2>&1; then
+if [ "$(uname -s)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then
     echo "Installing Xcode Command Line Tools..."
     xcode-select --install >/dev/null 2>&1 || true
     until xcode-select -p >/dev/null 2>&1; do

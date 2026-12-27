@@ -11,6 +11,7 @@ import signal
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -46,6 +47,9 @@ KIT_PATCHES = (
         '    elif [[ $skeuse_dfu_only == 1 ]]; then\n        log "Skipping Normal mode check (DFU mode)..."\n    else\n        log "Finding device in Normal mode..."',
     ),
 )
+
+def _kit_platform():
+    return "macos" if sys.platform == "darwin" else "linux/x86_64"
 
 class _ZipSlice:
     def __init__(self, stream, start, size):
@@ -114,7 +118,7 @@ def prepare_kit(cache, offline=False, log=None):
     with tempfile.TemporaryDirectory(dir=base) as scratch:
         tgz = Path(scratch) / "kit.tar.gz"
         subprocess.run(
-            ["/usr/bin/curl", "--http1.1", "-fL", "-#", "--proto", "=https",
+            ["curl", "--http1.1", "-fL", "-#", "--proto", "=https",
              "--proto-redir", "=https", "--retry", "5", "--retry-all-errors",
              "-o", str(tgz), KIT_URL],
             check=True,
@@ -137,7 +141,7 @@ def prepare_kit(cache, offline=False, log=None):
         if target.exists():
             shutil.rmtree(target)
         shutil.move(str(roots[0]), str(target))
-    bins = target / "bin" / "macos"
+    bins = target / "bin" / _kit_platform()
     if bins.is_dir():
         for path in bins.rglob("*"):
             if path.is_file():
@@ -145,8 +149,9 @@ def prepare_kit(cache, offline=False, log=None):
                     path.chmod(0o755)
                 except OSError:
                     pass
-        subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", str(bins)],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if sys.platform == "darwin":
+            subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", str(bins)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _patch_kit(target)
     return target
 
@@ -314,7 +319,7 @@ def extract_var_tar_gz(ipsw_path, out_path, log=None):
 
 def _run_ssh(sshpass, remote_cmd, timeout=120, stdin_file=None):
     cmd = [
-        str(sshpass), "-p", "alpine", "/usr/bin/ssh", "-p", str(SSH_PORT),
+        str(sshpass), "-p", "alpine", "ssh", "-p", str(SSH_PORT),
         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
         "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "root@127.0.0.1",
         "export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:$PATH; " + remote_cmd,
@@ -331,7 +336,7 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
     log, log_path = device._tee_log(cache, "ramdisk", log)
     log(f"Log: {log_path}")
     kit = prepare_kit(cache, offline=offline, log=log)
-    sshpass = kit / "bin" / "macos" / "sshpass"
+    sshpass = kit / "bin" / _kit_platform() / "sshpass"
     if not sshpass.is_file():
         raise ValueError(f"missing sshpass: {sshpass}")
 
@@ -349,6 +354,10 @@ def rebuild_var(cache, ipsw_path, offline=False, log=None):
 
         cmd = ["bash", str(kit / "restore.sh"),
                "--no-version-check", "--no-color", "--no-finder", "--old-menu", "--sshrd"]
+        if sys.platform.startswith("linux"):
+            # Use the system usbmuxd (udev starts it), so the kit needs no sudo
+            # prompt inside the pty.
+            cmd.append("--disable-usbmuxd")
         env = dict(os.environ, TERM="xterm", device_rd_build=RD_BUILD, skeuse_dfu_only="1")
         master, slave = pty.openpty()
         try:

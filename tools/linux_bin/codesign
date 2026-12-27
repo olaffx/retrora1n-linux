@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""The subset of codesign used by the build, implemented with ldid."""
+import os
+import subprocess
+import sys
+
+ldid = os.path.join(os.environ["RETRO_TOOLCHAIN"], "ldid")
+args = sys.argv[1:]
+target = args[-1]
+if "--verify" in args:
+    result = subprocess.run([ldid, "-h", target], capture_output=True)
+    sys.exit(0 if result.returncode == 0 and b"CDHash" in result.stdout + result.stderr else 1)
+if "--remove-signature" in args:
+    command = [ldid, "-r", target]
+elif "-d" in args:
+    command = [ldid, "-e", target]
+else:
+    command = [ldid]
+    entitlements = ""
+    if "--entitlements" in args:
+        entitlements = args[args.index("--entitlements") + 1]
+    command.append("-S" + entitlements)
+    identifier = os.path.basename(target)
+    if "--identifier" in args:
+        identifier = args[args.index("--identifier") + 1]
+    command += ["-I" + identifier, target]
+sys.exit(subprocess.run(command).returncode)

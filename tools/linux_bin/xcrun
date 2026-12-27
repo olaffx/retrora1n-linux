@@ -1,0 +1,15 @@
+#!/bin/bash
+# Linux stand-in for xcrun, backed by the Theos toolchain.
+set -euo pipefail
+bin=${RETRO_TOOLCHAIN:?}
+tool=$1; shift
+case $tool in
+  clang) exec "$bin/clang" "$@" ;;
+  ld) exec "$bin/ld" "$@" ;;
+  install_name_tool) exec "$bin/install_name_tool" "$@" ;;
+  dyld_info)
+    # Only "-imports FILE" is used; print "SYMBOL (from LIBRARY)".
+    [[ $1 == -imports ]]
+    "$bin/nm" -m -u "$2" | sed -nE 's/.* (_[^ ]+) \(from ([^)]+)\)$/\1 (from \2)/p' ;;
+  *) echo "xcrun: unsupported tool $tool" >&2; exit 1 ;;
+esac

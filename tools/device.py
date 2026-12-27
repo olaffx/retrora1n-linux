@@ -30,6 +30,17 @@ BINARIES = {
     "turdusra1n": "4dfdc78cd31984924c670c074cdfad8ace8802ffa46f458ff0fbe027c63d2b52",
     "turdus_merula": "46403a86c9fc3cbc27fa6758984d8aee40363a13b8071fb7438a27d0a304c460",
 }
+if sys.platform.startswith("linux"):
+    TURDUS_SHA384 = "92e743ea87b3286aad9f24699ef6344f5eb12c9200a55733d4ad174563bc406182f499a8bb8950623d382fdfad504543"
+    TURDUS = firmware.Download(
+        f"https://sep.lol/files/releases/v1.3r3/{TURDUS_SHA384}/turdus_m3rula_v1.3_1fc7203b_linux-amd64.tar.gz",
+        5761640,
+        "e3f760caf4d4abdc94179cc46397c79b0cf92f6ee1790cdbf1433615adc3b8da",
+    )
+    BINARIES = {
+        "turdusra1n": "12957d423876d180e14df8703ddc33a5137e5cfcf3dd7405239c1665b4111d0f",
+        "turdus_merula": "e6c6ca64a9dbb33e2a5806d631ad20d2a248cbc968589ef57111d35fcf1400ab",
+    }
 KPF_RAW_SHA384 = "168cb0e99d8684abe7a30e05a9fc9e27096e622fd0238f07f592fd86e21e147c6af997596eeea2a0d41bfb6b67bfdb80"
 KPF_SHA256 = "c37c341dc6198480349934cf2d6b2cffe651fba58892f9ebbd0d353f1467f7d8"
 KPF_CMD = 0x7134
@@ -144,9 +155,30 @@ def build_pongo(turdusra1n):
         raise ValueError("PongoOS SHA-256 mismatch")
     return result
 
+def _sysfs_usb_devices(root="/sys/bus/usb/devices"):
+    def read(folder, name):
+        try:
+            return (folder / name).read_text(errors="replace").strip()
+        except OSError:
+            return ""
+
+    devices = []
+    for folder in Path(root).iterdir():
+        vendor, product = read(folder, "idVendor"), read(folder, "idProduct")
+        if vendor and product:
+            devices.append({
+                "idVendor": int(vendor, 16), "idProduct": int(product, 16),
+                "USB Serial Number": read(folder, "serial"),
+                "USB Product Name": read(folder, "product"),
+                "locationID": folder.name,
+            })
+    return devices
+
 def _usb_devices():
+    if sys.platform.startswith("linux"):
+        return _sysfs_usb_devices()
     if sys.platform != "darwin":
-        raise ValueError("macOS required")
+        raise ValueError("macOS or Linux required")
     devices = {}
     for classname in ("IOUSBHostDevice", "IOUSBDevice"):
         result = subprocess.run(

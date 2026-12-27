@@ -15,16 +15,28 @@ sys.path.insert(0, str(TOOLS))
 import device
 import firmware
 import hardware as board
+import hfsread
 import image
 import kernel
+import linux
 import ramdisk
 import sources
 
 STOCK_HASH = "b1f0a0b7f96ec5639db532409bbd481a6afff32b23d6c2c9de818ced99debbb4"
 DEFAULT_OUTPUT = Path("out/D10-unsigned.ipsw")
 
+LINUX = sys.platform.startswith("linux")
+
 @contextmanager
 def mounted(dmg, *, owners):
+    if LINUX:
+        # Extract next to the image (tens of thousands of files; not on tmpfs).
+        with tempfile.TemporaryDirectory(prefix="d10-mount-", dir=Path(dmg).parent) as folder:
+            tree = Path(folder) / "root"
+            print(f"Extracting {Path(dmg).name}...", flush=True)
+            hfsread.extract(dmg, tree)
+            yield tree
+        return
     mount = Path(tempfile.mkdtemp(prefix="d10-mount-"))
     try:
         subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse",
@@ -50,16 +62,21 @@ def volumes(inputs, stock, donor, output, release, ipsw):
         ], check=True)
 
 def build(cache, offline, output):
-    if sys.platform != "darwin" or sys.version_info < (3, 10):
-        raise ValueError("macOS with Python 3.10+ required")
-    for tool in ("xcrun", "codesign", "hdiutil"):
-        if not shutil.which(tool):
-            raise ValueError(f"missing tool: {tool}")
+    if sys.version_info < (3, 10) or not (LINUX or sys.platform == "darwin"):
+        raise ValueError("macOS or Linux with Python 3.10+ required")
+    if LINUX:
+        linux.check()
+    else:
+        for tool in ("xcrun", "codesign", "hdiutil"):
+            if not shutil.which(tool):
+                raise ValueError(f"missing tool: {tool}")
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"already exists: {output}")
     if output.is_relative_to(cache.resolve()):
         raise ValueError("output path cannot be inside cache dir")
     output.parent.mkdir(parents=True, exist_ok=True)
+    if LINUX:
+        linux.ensure_toolchain(cache, offline)
     if shutil.disk_usage(output.parent).free < 20 * 1024**3:
         raise ValueError("need at least 20 GiB free")
     ipsw, member = firmware.D10.obtain(cache, offline)
@@ -137,6 +154,8 @@ def fetch(cache, offline=False):
     sources.ensure_runtime(cache, offline)
     device.prepare_turdus(cache, offline)
     ramdisk.prepare_kit(cache, offline, print)
+    if LINUX:
+        linux.ensure_toolchain(cache, offline)
     print("Cache ready.")
 
 def main(argv=None):

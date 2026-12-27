@@ -10,7 +10,7 @@ I made the necessary patches and adaptations to get it running on the iPhone 7. 
 
 ## Requirements
 - iPhone 7 (`iPhone9,1` / `D10AP` or `iPhone9,3` / `D101AP`)
-- macOS with Xcode Command Line Tools (`xcrun`, `codesign`, `hdiutil`)
+- macOS with Xcode Command Line Tools (`xcrun`, `codesign`, `hdiutil`), or x86_64 Linux (see below)
 - Python 3.10+
 - 20 GiB free disk space
 
@@ -21,8 +21,23 @@ The script will automatically download the IPSWs for you, although if you alread
 
 - ./inputs/ipsw
 
+## Linux (x86_64)
+**Status:** building the IPSW is tested; installing and booting from Linux have not yet been tested on a phone.
+
+No root or HFS kernel driver is needed to build. The pinned toolchain (ld64, clang, ldid) and turdus binaries are downloaded automatically.
+
+Debian/Ubuntu packages:
+
+    sudo apt install python3 python3-pip curl openssh-client liblzfse1 usbmuxd libimobiledevice-utils unzip zip xxd patch git
+
+Allow your user to access the phone over USB (once), then replug it:
+
+    sudo cp tools/99-retrora1n.rules /etc/udev/rules.d/
+    sudo udevadm control --reload-rules
+
+Then run `./retrora1n.command` from a terminal. Plug the phone directly into the computer (no hub).
+
 ## Roadmap
-- Linux support will be added eventually
 - Baseband will be added eventually, probably supporting 4G/VoLTE via a shim or modification.
 
 ## Usage

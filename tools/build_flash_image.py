@@ -16,6 +16,12 @@ class Owners:
         self.stock = stock
         self.override = override
         self.cache = {}
+        # Linux: the tree was extracted by hfsread, which records the real owners.
+        self.recorded = None
+        sidecar = stock.rstrip("/") + ".owners.json"
+        if os.path.isfile(sidecar):
+            with open(sidecar) as f:
+                self.recorded = json.load(f)
 
     def lookup(self, rel):
         o = self.override.get(rel)
@@ -23,6 +29,15 @@ class Owners:
             return o[0], o[1], (o[2], o[3])
         p, first = rel, True
         while True:
+            if self.recorded is not None:
+                o = self.recorded.get(p)
+                if o:
+                    return o[0], o[1], (o[2], o[3]) if first else None
+                first = False
+                if not p:
+                    return 0, 0, None
+                p = os.path.dirname(p)
+                continue
             if p in self.cache:
                 st = self.cache[p]
             else:

@@ -1,3 +1,4 @@
+import sys
 import hashlib
 import plistlib
 from zipfile import ZipFile
@@ -41,6 +42,21 @@ def extract_stock(ipsw):
         raise ValueError("stock kernel payload mismatch")
     return parsed, raw
 
+def matches_patched(data):
+    """Whether an IM4P is the pinned patched kernelcache.
+
+    liblzfse (Linux) and Apple's libcompression encode the same payload to
+    different bytes, so off macOS the decompressed kernel is what is pinned.
+    """
+    if _sha256(data) == PATCHED_KERNEL:
+        return True
+    if sys.platform == "darwin":
+        return False
+    parsed = im4p.parse(data)
+    if parsed.fourcc != FOURCC or parsed.description != DESCRIPTION:
+        return False
+    return _sha256(parsed.decompress()) == PATCHED_RAW
+
 def build(ipsw):
     parsed, stock_raw = extract_stock(ipsw)
     k = kernel_patch.K(stock_raw)
@@ -49,6 +65,6 @@ def build(ipsw):
     if len(patched_raw) != parsed.uncompressed_size or _sha256(patched_raw) != PATCHED_RAW:
         raise ValueError("patched kernel SHA-256 mismatch")
     result = parsed.build(im4p.compress(patched_raw))
-    if _sha256(result) != PATCHED_KERNEL:
+    if not matches_patched(result):
         raise ValueError("rebuilt kernelcache IM4P SHA-256 mismatch")
     return result

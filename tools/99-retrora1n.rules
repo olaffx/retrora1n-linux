@@ -1,0 +1,2 @@
+# iPhone DFU (1227), Recovery (1281), pwned/Pongo (1338, 4141) for retrora1n
+SUBSYSTEM=="usb", ATTR{idVendor}=="05ac", ATTR{idProduct}=="1227|1281|1338|4141", MODE="0660", GROUP="plugdev", TAG+="uaccess"

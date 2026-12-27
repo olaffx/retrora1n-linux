@@ -11,13 +11,13 @@ from zipfile import ZipFile
 try:
     from . import im4p, volume_check
     from .kernel import (
-        DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
+        DESCRIPTION, FOURCC, PATCHED_KERNEL_NAME, PATCHED_RAW, matches_patched,
         STOCK_KERNEL, STOCK_KERNEL_NAMES,
     )
 except ImportError:
     import im4p, volume_check
     from kernel import (
-        DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
+        DESCRIPTION, FOURCC, PATCHED_KERNEL_NAME, PATCHED_RAW, matches_patched,
         STOCK_KERNEL, STOCK_KERNEL_NAMES,
     )
 
@@ -58,7 +58,7 @@ class Download:
                 if have > self.size:
                     part.unlink()
             cmd = [
-                "/usr/bin/curl", "--http1.1", "-fL", "-#",
+                "curl", "--http1.1", "-fL", "-#",
                 "--proto", "=https", "--proto-redir", "=https",
                 "--connect-timeout", "30",
                 "--speed-limit", "1024", "--speed-time", "30",
@@ -131,7 +131,7 @@ D10_PRODUCTS = ("iPhone9,1", "iPhone9,3")
 
 def package(stock, member, image, kernel, output):
     kernel = bytes(kernel)
-    if hashlib.sha256(kernel).hexdigest() != PATCHED_KERNEL:
+    if not matches_patched(kernel):
         raise ValueError("patched kernel SHA-256 mismatch")
     with image.open("rb") as src:
         volume_check.validate(src, image.stat().st_size)
@@ -168,7 +168,7 @@ def package(stock, member, image, kernel, output):
         with result.open(member) as src:
             if digest(src, "sha1") != expected:
                 raise ValueError("OS DMG digest mismatch")
-        if hashlib.sha256(result.read(PATCHED_KERNEL_NAME)).hexdigest() != PATCHED_KERNEL:
+        if result.read(PATCHED_KERNEL_NAME) != kernel:
             raise ValueError("kernelcache verification failed")
 
 def _digest_alg(expected):
@@ -215,7 +215,7 @@ def check_archive(path):
             kernel = archive.read(kernel_path)
             if hashlib.new(_digest_alg(expected_kernel), kernel).digest() != expected_kernel:
                 raise ValueError("kernel digest mismatch")
-            if kernel_path != PATCHED_KERNEL_NAME or hashlib.sha256(kernel).hexdigest() != PATCHED_KERNEL:
+            if kernel_path != PATCHED_KERNEL_NAME or not matches_patched(kernel):
                 raise ValueError("kernel does not match pinned D10 kernelcache")
             parsed = im4p.parse(kernel)
             if parsed.fourcc != FOURCC or parsed.description != DESCRIPTION:

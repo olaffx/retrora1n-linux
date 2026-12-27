@@ -9,11 +9,25 @@ _SEQUENCE_TAG = 0x30
 _INTEGER_TAG = 0x02
 _LIB = None
 
+class _Liblzfse:
+    """liblzfse behind the libcompression call signature."""
+
+    def __init__(self):
+        import lzfse
+        self._lib = lzfse.library()
+
+    def compression_encode_buffer(self, out, capacity, data, size, scratch, _algorithm):
+        return self._lib.lzfse_encode_buffer(out, capacity, data, size, scratch)
+
+    def compression_decode_buffer(self, out, capacity, data, size, scratch, _algorithm):
+        return self._lib.lzfse_decode_buffer(out, capacity, data, size, scratch)
+
 def _libcompression():
     global _LIB
     if _LIB is None:
         if sys.platform != "darwin":
-            raise ValueError("Image4 LZFSE requires macOS libcompression")
+            _LIB = _Liblzfse()
+            return _LIB
         try:
             lib = ctypes.CDLL("/usr/lib/libcompression.dylib")
         except OSError as error:
